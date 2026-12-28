@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GTA IV Prototype — Niko Bellic (Three.js)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #1a1d21; font-family: system-ui, -apple-system, sans-serif; }
+    #hud {
+      position: fixed; top: 14px; left: 14px; z-index: 10;
+      color: #f0f2f5; background: rgba(15, 18, 22, 0.72);
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
+      padding: 12px 14px; max-width: 380px; backdrop-filter: blur(6px);
+      font-size: 13px; line-height: 1.45;
+    }
+    #hud strong { color: #ffbe3b; }
+    #status { margin-top: 6px; font-size: 12px; color: #9ec5ff; }
+    #credit {
+      position: fixed; right: 14px; bottom: 12px; z-index: 10;
+      color: rgba(240,242,245,0.75); background: rgba(15,18,22,0.65);
+      padding: 6px 10px; border-radius: 8px; font-size: 11px;
+    }
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; width: 6px; height: 6px;
+      margin: -3px 0 0 -3px; border-radius: 50%;
+      background: rgba(255,255,255,0.55); pointer-events: none; z-index: 9;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <div><strong>WASD / Strzałki</strong> – chodzenie · <strong>Shift</strong> – bieg · <strong>Spacja</strong> – skok</div>
+    <div><strong>Kliknij w ekran</strong> – obrót kamery myszą · <strong>R</strong> – reset pozycji</div>
+    <div id="status">Ładowanie modelu Niko Bellica...</div>
+  </div>
+  <div id="crosshair"></div>
+  <div id="credit">Model: Niko Bellic by Bruce.Colina (CC Attribution, Sketchfab)</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const MODEL_URL = 'https://cdn.jsdelivr.net/gh/Namix7Off/Modele-3D-i-2D@main/niko_bellic.glb';
+    const statusEl = document.getElementById('status');
+
+    // Scena i atmosfera w chłodnym, lekko mglistym klimacie Liberty City
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x525d69);
+    scene.fog = new THREE.FogExp2(0x525d69, 0.014);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 260);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    document.body.appendChild(renderer.domElement);
+
+    // Światła
+    const hemiLight = new THREE.HemisphereLight(0xb8c7d9, 0x3b352f, 0.9);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff1d6, 2.2);
+    dirLight.position.set(35, 55, 25);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 160;
+    const d = 55;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    // Ulica i proste budynki
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.92, metalness: 0.05 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const laneMat = new THREE.MeshStandardMaterial({ color: 0xc9b469, roughness: 0.8 });
+    for (let z = -100; z <= 100; z += 12) {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 5), laneMat);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(0, 0.02, z);
+      scene.add(stripe);
+    }
+
+    const buildingPalette = [0x4c4844, 0x5c554e, 0x3c4147, 0x695c4e];
+    for (let i = 0; i < 28; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const w = 12 + (i % 4) * 4;
+      const dB = 12 + ((i + 2) % 3) * 5;
+      const h = 14 + ((i * 7) % 36);
+      const mat = new THREE.MeshStandardMaterial({
+        color: buildingPalette[i % buildingPalette.length],
+        roughness: 0.85
+      });
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, dB), mat);
+      const zPos = -95 + Math.floor(i / 2) * 16;
+      b.position.set(side * (16 + w * 0.5), h * 0.5, zPos);
+      b.castShadow = true;
+      b.receiveShadow = true;
+      scene.add(b);
+    }
+
+    // Kontener gracza
+    const playerRoot = new THREE.Group();
+    scene.add(playerRoot);
+
+    const modelHolder = new THREE.Group();
+    playerRoot.add(modelHolder);
+
+    // Zapasowy placeholder (znika po załadowaniu Niko)
+    const fallbackGroup = new THREE.Group();
+    const bodyMesh = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.35, 1.1, 6, 12),
+      new THREE.MeshStandardMaterial({ color: 0x5c2c2c, roughness: 0.7 })
+    );
+    bodyMesh.position.y = 0.9;
+    bodyMesh.castShadow = true;
+    fallbackGroup.add(bodyMesh);
+    modelHolder.add(fallbackGroup);
+
+    // Animacje z GLTF
+    let mixer = null;
+    let idleAction = null;
+    let walkAction = null;
+    let runAction = null;
+
+    const loader = new GLTFLoader();
+    loader.load(
+      MODEL_URL,
+      (gltf) => {
+        const model = gltf.scene;
+        model.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        if (size.y > 0.001) {
+          const targetHeight = 1.8;
+          const s = targetHeight / size.y;
+          model.scale.setScalar(s);
+          box.setFromObject(model);
+        }
+        model.position.y -= box.min.y;
+        model.rotation.y = Math.PI;
+
+        modelHolder.clear();
+        modelHolder.add(model);
+
+        if (gltf.animations && gltf.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(model);
+          const clips = gltf.animations;
+          const findClip = (names) =>
+            clips.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
+
+          const idleClip = findClip(['idle', 'stand', 'breath']) || clips[0];
+          const walkClip = findClip(['walk', 'move']);
+          const runClip = findClip(['run', 'sprint', 'jog']);
+
+          if (idleClip) {
+            idleAction = mixer.clipAction(idleClip);
+            idleAction.play();
+          }
+          if (walkClip) walkAction = mixer.clipAction(walkClip);
+          if (runClip) runAction = mixer.clipAction(runClip);
+        }
+
+        statusEl.textContent = 'Model Niko Bellica załadowany.';
+      },
+      (xhr) => {
+        if (xhr.total > 0) {
+          const pct = Math.round((xhr.loaded / xhr.total) * 100);
+          statusEl.textContent = `Ładowanie Niko Bellica: ${pct}%`;
+        }
+      },
+      (err) => {
+        console.error(err);
+        statusEl.textContent = 'Nie udało się pobrać .glb — działa placeholder.';
+      }
+    );
+
+    // Sterowanie i kamera TPS
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => {
+      keys.add(e.code);
+      if (e.code === 'KeyR') {
+        playerRoot.position.set(0, 0, 10);
+        velY = 0;
+      }
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+    let camYaw = 0;
+    let camPitch = 0.28;
+    const camDist = 5.2;
+
+    renderer.domElement.addEventListener('click', () => {
+      if (document.pointerLockElement !== renderer.domElement) {
+        renderer.domElement.requestPointerLock?.();
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === renderer.domElement) {
+        camYaw -= e.movementX * 0.0032;
+        camPitch = THREE.MathUtils.clamp(camPitch + e.movementY * 0.0028, -0.25, 1.05);
+      }
+    });
+
+    playerRoot.position.set(0, 0, 10);
+
+    let velY = 0;
+    let isGrounded = true;
+    let currentAnim = 'idle';
+
+    function switchAnim(next) {
+      if (currentAnim === next || !mixer) return;
+      currentAnim = next;
+      const target =
+        next === 'run' ? (runAction || walkAction || idleAction) :
+        next === 'walk' ? (walkAction || idleAction) :
+        idleAction;
+      if (!target) return;
+      [idleAction, walkAction, runAction].forEach((a) => {
+        if (a && a !== target) a.fadeOut(0.18);
+      });
+      target.reset().fadeIn(0.18).play();
+    }
+
+    const clock = new THREE.Clock();
+    const moveDir = new THREE.Vector3();
+    const forward = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const camTarget = new THREE.Vector3();
+    const desiredCamPos = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      forward.set(-Math.sin(camYaw), 0, -Math.cos(camYaw));
+      right.set(Math.cos(camYaw), 0, -Math.sin(camYaw));
+
+      moveDir.set(0, 0, 0);
+      if (keys.has('KeyW') || keys.has('ArrowUp')) moveDir.add(forward);
+      if (keys.has('KeyS') || keys.has('ArrowDown')) moveDir.sub(forward);
+      if (keys.has('KeyD') || keys.has('ArrowRight')) moveDir.add(right);
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) moveDir.sub(right);
+
+      const isMoving = moveDir.lengthSq() > 0.0001;
+      const isSprinting = isMoving && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+      const speed = isSprinting ? 8.2 : 4.2;
+
+      if (isMoving) {
+        moveDir.normalize();
+        playerRoot.position.addScaledVector(moveDir, speed * dt);
+
+        const targetAngle = Math.atan2(moveDir.x, moveDir.z);
+        const diff = Math.atan2(
+          Math.sin(targetAngle - modelHolder.rotation.y),
+          Math.cos(targetAngle - modelHolder.rotation.y)
+        );
+        modelHolder.rotation.y += diff * Math.min(1, dt * 12);
+      }
+
+      if (keys.has('Space') && isGrounded) {
+        velY = 6.8;
+        isGrounded = false;
+      }
+      velY -= 18.0 * dt;
+      playerRoot.position.y += velY * dt;
+      if (playerRoot.position.y <= 0) {
+        playerRoot.position.y = 0;
+        velY = 0;
+        isGrounded = true;
+      }
+
+      playerRoot.position.x = THREE.MathUtils.clamp(playerRoot.position.x, -14, 14);
+      playerRoot.position.z = THREE.MathUtils.clamp(playerRoot.position.z, -105, 105);
+
+      if (mixer) {
+        switchAnim(isSprinting ? 'run' : isMoving ? 'walk' : 'idle');
+        mixer.update(dt);
+      }
+
+      const horizDist = Math.cos(camPitch) * camDist;
+      const vertDist = Math.sin(camPitch) * camDist;
+      desiredCamPos.set(
+        playerRoot.position.x + Math.sin(camYaw) * horizDist,
+        playerRoot.position.y + 1.65 + vertDist,
+        playerRoot.position.z + Math.cos(camYaw) * horizDist
+      );
+      camera.position.lerp(desiredCamPos, Math.min(1, dt * 10));
+
+      camTarget.set(
+        playerRoot.position.x,
+        playerRoot.position.y + 1.45,
+        playerRoot.position.z
+      );
+      camera.lookAt(camTarget);
+
+      dirLight.position.set(playerRoot.position.x + 35, 55, playerRoot.position.z + 25);
+      dirLight.target.position.copy(playerRoot.position);
+      dirLight.target.updateMatrixWorld();
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
